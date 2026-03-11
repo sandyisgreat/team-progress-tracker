@@ -1,0 +1,26 @@
+{
+  "name": "team-progress-tracker",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "",
+  "repository": {
+    "type": "git",
+    "url": "https://bitbucket.openbet.com/scm/~sapatil/team-progress-tracker.git"
+  },
+  "main": "index.js",
+  "scripts": {
+    "dev": "npx ts-node index.ts",
+    "schedule": "./sync-schedule.sh",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "@types/node": "^25.3.3",
+    "axios": "^1.13.6",
+    "dotenv": "^17.3.1",
+    "ts-node": "^10.9.2",
+    "typescript": "~4.9.5"
+  }
+}
