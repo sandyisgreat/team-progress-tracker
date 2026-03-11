@@ -1,11 +1,6 @@
 import axios from 'axios';
-import dotenv from 'dotenv';
-
-dotenv.config();
-
-const JIRA_SITE_URL = process.env.JIRA_SITE_URL;
-const JIRA_API_TOKEN = process.env.JIRA_API_TOKEN;
-const JIRA_BOARD_ID = process.env.JIRA_BOARD_ID;
+import { appConfig } from './config.js';
+import { mapWithConcurrency, withRetry } from './http.js';
 
 export interface JiraComment {
     author: string;
@@ -47,13 +42,8 @@ export interface JiraIssueDetail {
 }
 
 export async function fetchWeeklyJiraUpdates(startDate?: Date, endDate?: Date): Promise<JiraIssueDetail[]> {
-    if (!JIRA_SITE_URL || !JIRA_API_TOKEN || !JIRA_BOARD_ID) {
-        console.error('Jira credentials or Board ID missing');
-        return [];
-    }
-
     const headers = {
-        'Authorization': `Bearer ${JIRA_API_TOKEN}`,
+        'Authorization': `Bearer ${appConfig.jiraApiToken}`,
         'Accept': 'application/json'
     };
 
@@ -76,27 +66,56 @@ export async function fetchWeeklyJiraUpdates(startDate?: Date, endDate?: Date): 
     jql += ` ORDER BY updated DESC`;
 
     try {
-        // 1. Fetch issues from board
-        const response = await axios.get(`${JIRA_SITE_URL}/rest/agile/1.0/board/${JIRA_BOARD_ID}/issue`, {
-            params: {
-                jql,
-                fields: 'summary,status,updated,created,comment,parent,epic,assignee,timetracking',
-                expand: 'changelog'
-            },
-            headers
-        });
+        const allBoardIssues: any[] = [];
+        let startAt = 0;
 
-        const issues: JiraIssueDetail[] = await Promise.all(response.data.issues.map(async (issue: any) => {
+        while (true) {
+            const response = await withRetry(
+                () => axios.get(`${appConfig.jiraSiteUrl}/rest/agile/1.0/board/${appConfig.jiraBoardId}/issue`, {
+                    params: {
+                        jql,
+                        fields: 'summary,status,updated,created,comment,parent,epic,assignee,timetracking',
+                        expand: 'changelog',
+                        startAt,
+                        maxResults: appConfig.jiraPageSize
+                    },
+                    headers
+                }),
+                appConfig.apiRetryAttempts,
+                appConfig.apiRetryBaseDelayMs,
+                `Jira board search page startAt=${startAt}`
+            );
+
+            const pageIssues = response.data.issues || [];
+            allBoardIssues.push(...pageIssues);
+
+            const total = response.data.total || allBoardIssues.length;
+            startAt += pageIssues.length;
+            if (startAt >= total || pageIssues.length === 0) {
+                break;
+            }
+        }
+
+        console.log(`Fetched ${allBoardIssues.length} Jira issues from board search.`);
+
+        const issues: JiraIssueDetail[] = await mapWithConcurrency(
+            allBoardIssues,
+            appConfig.jiraRequestConcurrency,
+            async (issue: any) => {
             const issueId = issue.id;
             const issueKey = issue.key;
             const assignee = issue.fields.assignee?.displayName || 'Unassigned';
 
-            // 2. Fetch Dev Status (PRs)
             let pullRequests: JiraPR[] = [];
             try {
-                const devStatusResponse = await axios.get(
-                    `${JIRA_SITE_URL}/rest/dev-status/latest/issue/detail?issueId=${issueId}&applicationType=bitbucket&dataType=pullrequest`,
-                    { headers }
+                const devStatusResponse = await withRetry(
+                    () => axios.get(
+                        `${appConfig.jiraSiteUrl}/rest/dev-status/latest/issue/detail?issueId=${issueId}&applicationType=bitbucket&dataType=pullrequest`,
+                        { headers }
+                    ),
+                    appConfig.apiRetryAttempts,
+                    appConfig.apiRetryBaseDelayMs,
+                    `Jira dev-status lookup for ${issueKey}`
                 );
 
                 if (devStatusResponse.data.detail && devStatusResponse.data.detail.length > 0) {
@@ -108,7 +127,7 @@ export async function fetchWeeklyJiraUpdates(startDate?: Date, endDate?: Date): 
                     }));
                 }
             } catch (devError) {
-                // Silently fail dev status if not available
+                console.warn(`Dev status lookup failed for ${issueKey}. Continuing without PR metadata.`);
             }
 
             const comments = (issue.fields.comment?.comments || [])
@@ -131,11 +150,10 @@ export async function fetchWeeklyJiraUpdates(startDate?: Date, endDate?: Date): 
                         }))
                 );
 
-            // Extract Epic info
             let epicKey = issue.fields.parent?.key || issue.fields.epic?.key;
             let epicName = issue.fields.parent?.fields?.summary || issue.fields.epic?.name;
 
-            return {
+            const baseIssue: JiraIssueDetail = {
                 id: issueId,
                 key: issueKey,
                 summary: issue.fields.summary,
@@ -147,14 +165,19 @@ export async function fetchWeeklyJiraUpdates(startDate?: Date, endDate?: Date): 
                 epicName,
                 comments,
                 statusChanges,
-                pullRequests,
-                timeTracking: issue.fields.timetracking ? {
+                pullRequests
+            };
+
+            if (issue.fields.timetracking) {
+                baseIssue.timeTracking = {
                     originalEstimateSeconds: issue.fields.timetracking.originalEstimateSeconds,
                     remainingEstimateSeconds: issue.fields.timetracking.remainingEstimateSeconds,
                     timeSpentSeconds: issue.fields.timetracking.timeSpentSeconds
-                } : undefined
-            };
-        }));
+                };
+            }
+
+            return baseIssue;
+        });
 
         return issues;
     } catch (error: any) {

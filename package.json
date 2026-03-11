@@ -9,17 +9,21 @@
   },
   "main": "index.js",
   "scripts": {
-    "dev": "npx ts-node index.ts",
+    "dev": "node --loader ts-node/esm index.ts",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit",
     "schedule": "./sync-schedule.sh",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --loader ts-node/esm --test test/report.test.ts"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
+  "dependencies": {
+    "axios": "^1.13.6",
+    "dotenv": "^17.3.1"
+  },
   "devDependencies": {
     "@types/node": "^25.3.3",
-    "axios": "^1.13.6",
-    "dotenv": "^17.3.1",
     "ts-node": "^10.9.2",
     "typescript": "~4.9.5"
   }

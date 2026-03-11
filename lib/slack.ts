@@ -1,68 +1,66 @@
 import axios from 'axios';
-import dotenv from 'dotenv';
-
-dotenv.config();
-
-const SLACK_BOT_TOKEN = process.env.SLACK_BOT_TOKEN;
-const SLACK_CANVAS_ID = process.env.SLACK_CANVAS_ID;
+import { appConfig } from './config.js';
+import { withRetry } from './http.js';
 
 export async function updateSlackCanvas(markdownContent: string): Promise<boolean> {
-    if (!SLACK_BOT_TOKEN || !SLACK_CANVAS_ID) {
-        console.error('Slack Bot Token or Canvas ID missing');
-        return false;
-    }
-
-    const canvasIds = SLACK_CANVAS_ID.split(',').map(id => id.trim());
     let allSuccess = true;
 
-    for (const canvasId of canvasIds) {
+    for (const canvasId of appConfig.slackCanvasIds) {
         try {
             console.log(`Updating Slack Canvas: ${canvasId}...`);
 
-            // 1. Rename the Canvas (Sets the big title at the top)
-            await axios.post(
-                'https://slack.com/api/canvases.edit',
-                {
-                    canvas_id: canvasId,
-                    changes: [
-                        {
-                            operation: 'rename',
-                            title_content: {
-                                type: 'markdown',
-                                markdown: 'Team Progress Tracker'
+            await withRetry(
+                () => axios.post(
+                    'https://slack.com/api/canvases.edit',
+                    {
+                        canvas_id: canvasId,
+                        changes: [
+                            {
+                                operation: 'rename',
+                                title_content: {
+                                    type: 'markdown',
+                                    markdown: 'Team Progress Tracker'
+                                }
                             }
+                        ]
+                    },
+                    {
+                        headers: {
+                            'Authorization': `Bearer ${appConfig.slackBotToken}`,
+                            'Content-Type': 'application/json; charset=utf-8'
                         }
-                    ]
-                },
-                {
-                    headers: {
-                        'Authorization': `Bearer ${SLACK_BOT_TOKEN}`,
-                        'Content-Type': 'application/json; charset=utf-8'
                     }
-                }
+                ),
+                appConfig.apiRetryAttempts,
+                appConfig.apiRetryBaseDelayMs,
+                `Slack rename for canvas ${canvasId}`
             );
 
-            // 2. Insert the Weekly Report at the start of the content area
-            const response = await axios.post(
-                'https://slack.com/api/canvases.edit',
-                {
-                    canvas_id: canvasId,
-                    changes: [
-                        {
-                            operation: 'insert_at_start',
-                            document_content: {
-                                type: 'markdown',
-                                markdown: markdownContent
+            const response = await withRetry(
+                () => axios.post(
+                    'https://slack.com/api/canvases.edit',
+                    {
+                        canvas_id: canvasId,
+                        changes: [
+                            {
+                                operation: 'insert_at_start',
+                                document_content: {
+                                    type: 'markdown',
+                                    markdown: markdownContent
+                                }
                             }
+                        ]
+                    },
+                    {
+                        headers: {
+                            'Authorization': `Bearer ${appConfig.slackBotToken}`,
+                            'Content-Type': 'application/json; charset=utf-8'
                         }
-                    ]
-                },
-                {
-                    headers: {
-                        'Authorization': `Bearer ${SLACK_BOT_TOKEN}`,
-                        'Content-Type': 'application/json; charset=utf-8'
                     }
-                }
+                ),
+                appConfig.apiRetryAttempts,
+                appConfig.apiRetryBaseDelayMs,
+                `Slack content update for canvas ${canvasId}`
             );
 
             if (response.data.ok) {

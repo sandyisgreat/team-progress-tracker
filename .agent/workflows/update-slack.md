@@ -4,27 +4,30 @@ description: how to run and maintain the team progress tracker
 
 # Team Progress Tracker Workflow
 
-This workflow automates the weekly collection of Jira updates and Teams meeting notes, posting a summary to Slack.
+This workflow automates weekly Jira update collection and posts a summary to Slack Canvas.
 
 ## Prerequisites
 
 1.  **Environment Variables**: Ensure you have a `.env` file based on `.env.template` with valid credentials.
-2.  **GitHub Secrets**: If using the GitHub Action, add all variables in `.env.template` as repository secrets.
+2.  **Secrets**: If using CI, add all variables in `.env.template` as secure secrets.
 
 ## Manual Execution
 
 To run the update manually:
 
-// turbo
 1. Install dependencies:
 ```bash
 npm install
 ```
 
-// turbo
 2. Run the script:
 ```bash
 npx ts-node index.ts
+```
+
+3. Optional dry-run for a date window:
+```bash
+node --loader ts-node/esm index.ts --start 2026-03-01 --end 2026-03-07 --dry-run
 ```
 
 ## Docker Execution
@@ -44,7 +47,6 @@ docker run --env-file .env team-progress-tracker
 - **Slack Canvas**: The app updates an existing Canvas. Ensure the `SLACK_CANVAS_ID` is correct and the Bot Token has `canvases:write` permissions.
 
 - **Jira JQL**: The query is defined in `lib/jira.ts`. It fetches issues from the board specified by `JIRA_BOARD_ID`.
-- **Teams Notes**: The app reads from `data/teams-notes.txt`. You should set up a Power Automate flow to append meeting summaries to this file.
 - **Slack Formatting**: Modify `index.ts` to change the layout of the Slack message.
 
 ## Troubleshooting
